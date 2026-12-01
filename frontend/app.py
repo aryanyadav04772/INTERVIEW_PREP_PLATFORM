@@ -181,13 +181,21 @@ def format_dt(dt_str):
 # ---------------------------------------------------------
 backend_online = api.check_backend_online()
 if not backend_online:
-    st.error(
-        "⚠️ **FastAPI Backend is Offline!**\n\n"
-        "Please ensure the backend is running at `http://127.0.0.1:8000`. You can start it with:\n"
-        "```powershell\n"
-        "uvicorn app.main:app --reload\n"
-        "```"
-    )
+    is_local_backend = "127.0.0.1" in api.HEALTH_URL or "localhost" in api.HEALTH_URL
+    if is_local_backend:
+        st.error(
+            "⚠️ **FastAPI Backend is Offline!**\n\n"
+            f"Please ensure the backend is running at `{api.HEALTH_URL}`. You can start it with:\n"
+            "```powershell\n"
+            "uvicorn app.main:app --reload\n"
+            "```"
+        )
+    else:
+        st.warning(
+            f"⏳ **Backend is waking up or unreachable** (`{api.HEALTH_URL}`).\n\n"
+            "Free cloud backends sleep after inactivity and can take 30–60 seconds to wake up. "
+            "Please wait a moment and refresh the page."
+        )
 
 # ---------------------------------------------------------
 # View: Authentication (Login / Register)

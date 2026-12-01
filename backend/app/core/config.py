@@ -19,6 +19,8 @@ if not _raw_db or _raw_db == "sqlite:///./interview_platform.db":
     _db_path = (ROOT_DIR / "interview_platform.db").resolve()
     # Normalize Windows backslashes for sqlite URL
     _db_url = f"sqlite:///{_db_path.as_posix()}"
+elif _raw_db.startswith("postgres://"):
+    _db_url = _raw_db.replace("postgres://", "postgresql://", 1)
 else:
     _db_url = _raw_db
 

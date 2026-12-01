@@ -3,8 +3,46 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 import requests
 
-API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000/api/v1")
-HEALTH_URL = os.getenv("HEALTH_URL", "http://127.0.0.1:8000/")
+
+def _get_config(key: str, default: str = "") -> str:
+    """Read config from environment variables first, then Streamlit secrets."""
+    val = os.getenv(key)
+    if val:
+        return val.strip()
+    try:
+        import streamlit as st
+        if key in st.secrets:
+            secret_val = str(st.secrets[key]).strip()
+            if secret_val:
+                return secret_val
+    except Exception:
+        pass
+    return default
+
+
+def _resolve_urls() -> Tuple[str, str]:
+    backend_root = _get_config("BACKEND_URL", "").rstrip("/")
+    api_base = _get_config("API_BASE_URL", "").rstrip("/")
+    health_url = _get_config("HEALTH_URL", "")
+
+    if not api_base:
+        if backend_root:
+            api_base = f"{backend_root}/api/v1"
+        else:
+            api_base = "http://127.0.0.1:8000/api/v1"
+
+    if not health_url:
+        if backend_root:
+            health_url = f"{backend_root}/"
+        elif api_base.endswith("/api/v1"):
+            health_url = f"{api_base[:-len('/api/v1')]}/"
+        else:
+            health_url = "http://127.0.0.1:8000/"
+
+    return api_base, health_url
+
+
+API_BASE_URL, HEALTH_URL = _resolve_urls()
 
 
 def _safe_json(resp: requests.Response, default_msg: str = "Request failed") -> Any:
@@ -23,7 +61,7 @@ def _safe_json(resp: requests.Response, default_msg: str = "Request failed") -> 
 
 def check_backend_online() -> bool:
     try:
-        resp = requests.get(HEALTH_URL, timeout=3)
+        resp = requests.get(HEALTH_URL, timeout=15)
         return resp.status_code == 200
     except Exception:
         return False
@@ -41,12 +79,12 @@ def login(email: str, password: str) -> Tuple[bool, Any]:
         resp = requests.post(
             f"{API_BASE_URL}/auth/login",
             json={"email": email, "password": password},
-            timeout=8,
+            timeout=25,
         )
         if resp.status_code == 200:
             return True, resp.json()
-        data = resp.json()
-        return False, data.get("detail", "Login failed")
+        data = _safe_json(resp, "Login failed")
+        return False, data.get("detail", "Login failed") if isinstance(data, dict) else str(data)
     except Exception as e:
         return False, f"Could not connect to backend: {str(e)}"
 
@@ -56,12 +94,12 @@ def register(name: str, email: str, password: str) -> Tuple[bool, Any]:
         resp = requests.post(
             f"{API_BASE_URL}/auth/register",
             json={"name": name, "email": email, "password": password},
-            timeout=8,
+            timeout=25,
         )
         if resp.status_code in (200, 201):
             return True, resp.json()
-        data = resp.json()
-        return False, data.get("detail", "Registration failed")
+        data = _safe_json(resp, "Registration failed")
+        return False, data.get("detail", "Registration failed") if isinstance(data, dict) else str(data)
     except Exception as e:
         return False, f"Could not connect to backend: {str(e)}"
 
@@ -71,11 +109,12 @@ def get_current_user(token: str) -> Tuple[bool, Any]:
         resp = requests.get(
             f"{API_BASE_URL}/auth/me",
             headers=_get_headers(token),
-            timeout=8,
+            timeout=20,
         )
         if resp.status_code == 200:
             return True, resp.json()
-        return False, resp.json().get("detail", "Session invalid")
+        data = _safe_json(resp, "Session invalid")
+        return False, data.get("detail", "Session invalid") if isinstance(data, dict) else str(data)
     except Exception as e:
         return False, str(e)
 
@@ -216,7 +255,7 @@ def start_interview(
     except requests.exceptions.Timeout:
         return False, "Generation timed out while synthesizing RAG questions with Gemini. Please try again or select fewer questions."
     except requests.exceptions.ConnectionError:
-        return False, "Could not connect to FastAPI Backend on http://127.0.0.1:8000. Please ensure 'start_platform.bat' or 'run_backend.bat' is running."
+        return False, f"Could not connect to FastAPI Backend at {HEALTH_URL}. Please ensure the backend service is running."
     except Exception as e:
         return False, str(e)
 
